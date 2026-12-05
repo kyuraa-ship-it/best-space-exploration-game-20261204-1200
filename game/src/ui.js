@@ -150,10 +150,15 @@ export function createUi(root, callbacks) {
     logList.scrollTop = logList.scrollHeight;
   }
 
+  let lastReadoutText = null;
   function updateReadout(exp) {
     const planet = selectedPlanet(exp);
     if (!planet) {
-      readoutBody.textContent = 'Click a planet, or scan to reveal what is out there.';
+      const text = 'Click a planet, or scan to reveal what is out there.';
+      if (lastReadoutText !== text) {
+        lastReadoutText = text;
+        readoutBody.textContent = text;
+      }
       return;
     }
     const lines = [`${planet.name} — ${planet.type} world`];
@@ -162,53 +167,97 @@ export function createUi(root, callbacks) {
     if (planet.scanned && planet.traits.deposits > 0) {
       lines.push(planet.minedOut ? 'Deposits mined out.' : `Ore remaining: ${Math.ceil(planet.depositsLeft)}`);
     }
+    const text = lines.join('\n');
+    if (text === lastReadoutText) return;
+    lastReadoutText = text;
     readoutBody.innerHTML = '';
     for (const line of lines) readoutBody.append(el('div', '', line));
   }
 
+  // Station trade controls are built ONCE and updated in place. The old
+  // per-frame innerHTML rebuild destroyed each button between a human's
+  // mousedown and mouseup, so clicks never landed and the trade loop
+  // (sell ore -> buy fuel -> upgrades) was unreachable.
+  const sellBtn = el('button', 'btn wide', '');
+  const buyFuelBtn = el('button', 'btn wide', '');
+  const repairBtn = el('button', 'btn wide', '');
+  sellBtn.addEventListener('click', () => callbacks.onSellOre());
+  buyFuelBtn.addEventListener('click', () => callbacks.onBuyFuel());
+  repairBtn.addEventListener('click', () => callbacks.onRepair());
+  stationBody.append(sellBtn, buyFuelBtn, repairBtn, el('h4', '', 'Upgrades'));
+  const upgradeRows = new Map(); // upgrade id -> { name, btn }
+
+  function ensureUpgradeRow(upgrade) {
+    let row = upgradeRows.get(upgrade.id);
+    if (row) return row;
+    const wrap = el('div', 'upgrade-row');
+    const info = el('div', 'upgrade-info');
+    const name = el('div', 'upgrade-name', '');
+    info.append(name, el('div', 'upgrade-blurb', upgrade.blurb));
+    const btn = el('button', 'btn', 'Buy');
+    btn.addEventListener('click', () => callbacks.onBuyUpgrade(upgrade.id));
+    wrap.append(info, btn);
+    stationBody.append(wrap);
+    row = { name, btn };
+    upgradeRows.set(upgrade.id, row);
+    return row;
+  }
+
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
   function updateStation(exp) {
     const system = currentSystem(exp);
-    stationTitle.textContent = `${system.name} Station`;
-    stationBody.innerHTML = '';
+    setText(stationTitle, `${system.name} Station`);
     const ship = exp.ship;
-    const rows = [
-      [`Sell ore (${ship.cargo} × ${ECONOMY.orePrice} cr)`, () => callbacks.onSellOre()],
-      [`Buy fuel (fill tanks, ${ECONOMY.fuelPrice} cr/unit)`, () => callbacks.onBuyFuel()],
-      [`Repair hull (${ECONOMY.repairPrice} cr/point)`, () => callbacks.onRepair()],
-    ];
-    for (const [label, action] of rows) {
-      const btn = el('button', 'btn wide', label);
-      btn.addEventListener('click', action);
-      stationBody.append(btn);
-    }
-    stationBody.append(el('h4', '', 'Upgrades'));
+    setText(sellBtn, `Sell ore (${Math.floor(ship.cargo)} × ${ECONOMY.orePrice} cr)`);
+    setText(buyFuelBtn, `Buy fuel (fill tanks, ${ECONOMY.fuelPrice} cr/unit)`);
+    setText(repairBtn, `Repair hull (${ECONOMY.repairPrice} cr/point)`);
     for (const upgrade of availableUpgrades(ship)) {
-      const row = el('div', 'upgrade-row');
-      const info = el('div', 'upgrade-info');
-      info.append(el('div', 'upgrade-name', `${upgrade.name} — ${upgrade.price} cr`));
-      info.append(el('div', 'upgrade-blurb', upgrade.blurb));
-      const btn = el('button', 'btn', upgrade.owned ? 'Installed' : 'Buy');
-      btn.disabled = upgrade.owned || !upgrade.verdict.ok;
-      if (!upgrade.owned && !upgrade.verdict.ok) btn.title = upgrade.verdict.reason;
-      btn.addEventListener('click', () => callbacks.onBuyUpgrade(upgrade.id));
-      row.append(info, btn);
-      stationBody.append(row);
+      const row = ensureUpgradeRow(upgrade);
+      setText(row.name, `${upgrade.name} — ${upgrade.price} cr`);
+      setText(row.btn, upgrade.owned ? 'Installed' : 'Buy');
+      row.btn.disabled = upgrade.owned || !upgrade.verdict.ok;
+      const title = !upgrade.owned && !upgrade.verdict.ok ? upgrade.verdict.reason : '';
+      if (row.btn.title !== title) row.btn.title = title;
     }
   }
 
+  // Jump rows are keyed by system id and reused the same way: a row is
+  // created once, then only its label and classes change in place. The
+  // list order is touched only when the option order itself changes.
+  const jumpRows = new Map(); // system id -> button
+  let lastJumpOrder = '';
+
   function updateJumpPanel(exp, options, selectedSystemId) {
-    jumpList.innerHTML = '';
+    const order = options.map((o) => o.system.id).join(',');
+    const reorder = order !== lastJumpOrder;
+    if (reorder) {
+      lastJumpOrder = order;
+      // Detach every row, then re-append the current options in order
+      // below. The row objects (and their listeners) survive in jumpRows;
+      // only membership changes, e.g. the system just jumped into drops
+      // out of its own planner list.
+      jumpList.innerHTML = '';
+    }
     for (const option of options) {
       const s = option.system;
-      const row = el('button', `jump-row${s.id === selectedSystemId ? ' selected' : ''}${option.reachable ? '' : ' unreachable'}`);
+      let row = jumpRows.get(s.id);
+      if (!row) {
+        row = el('button', 'jump-row');
+        row.addEventListener('click', () => callbacks.onSelectSystem(s.id));
+        jumpRows.set(s.id, row);
+      }
+      const className = `jump-row${s.id === selectedSystemId ? ' selected' : ''}${option.reachable ? '' : ' unreachable'}`;
+      if (row.className !== className) row.className = className;
       const tags = [s.station ? '⚓ station' : '', s.nebula ? 'nebula' : '', s.visited ? 'charted' : 'uncharted'].filter(Boolean).join(' · ');
-      row.textContent = `${s.name} — ${Math.round(option.distance)}u · ${option.fuelCost} fuel · ${tags}`;
-      row.addEventListener('click', () => callbacks.onSelectSystem(s.id));
-      jumpList.append(row);
+      setText(row, `${s.name} — ${Math.round(option.distance)}u · ${option.fuelCost} fuel · ${tags}`);
+      if (reorder) jumpList.append(row);
     }
     const chosen = options.find((o) => o.system.id === selectedSystemId);
     jumpBtn.disabled = !chosen || !chosen.reachable;
-    jumpBtn.textContent = chosen ? `Jump to ${chosen.system.name} (${chosen.fuelCost} fuel, 1 day)` : 'Jump (1 day)';
+    setText(jumpBtn, chosen ? `Jump to ${chosen.system.name} (${chosen.fuelCost} fuel, 1 day)` : 'Jump (1 day)');
   }
 
   function showBanner(kind, title, text, now) {

@@ -91,6 +91,12 @@ export function damageHull(ship, amount) {
   return ship.hull;
 }
 
+// Damage actually taken can be fractional once shielding halves it
+// (7 -> 3.5); logs print whole points when whole, one decimal otherwise.
+export function formatDamage(amount) {
+  return Number.isInteger(amount) ? String(amount) : amount.toFixed(1);
+}
+
 export function addCargo(ship, ore) {
   const room = ship.stats.cargoCapacity - ship.cargo;
   const taken = Math.max(0, Math.min(room, ore));

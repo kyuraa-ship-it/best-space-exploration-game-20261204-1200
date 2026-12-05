@@ -41,7 +41,6 @@ export const SCAN = {
 export const MINE = {
   range: 150, // px from a planet centre to mine it
   orePerSecond: 3,
-  daysPerFullLoad: 1, // a full cargo hold of mining takes a day
 };
 
 export const ECONOMY = {

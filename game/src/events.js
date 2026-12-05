@@ -5,7 +5,7 @@
 
 import { ECONOMY, HAZARDS } from './config.js';
 import { rngInt, rngChance } from './random.js';
-import { damageHull } from './ship.js';
+import { damageHull, formatDamage } from './ship.js';
 
 // Rolled on arrival in a system. Far systems are rougher: ambush odds grow
 // with distance, storms favour nebulae, derelicts drift everywhere.
@@ -57,8 +57,9 @@ export function resolveEvent(expedition, event, choiceId) {
       out.text = `You outran the raider, burning ${fuel} fuel in the escape.`;
     } else if (choiceId === 'fight') {
       const hit = rngInt(rng, HAZARDS.ambushHull[0], HAZARDS.ambushHull[1]);
+      const hullBefore = ship.hull;
       damageHull(ship, hit);
-      out.text = `The raider raked your hull for ${hit} before breaking off.`;
+      out.text = `The raider raked your hull for ${formatDamage(hullBefore - ship.hull)} before breaking off.`;
     } else {
       const dumped = ship.cargo;
       ship.cargo = 0;
@@ -69,8 +70,9 @@ export function resolveEvent(expedition, event, choiceId) {
   } else if (event.kind === 'storm') {
     if (choiceId === 'ride') {
       const hit = rngInt(rng, HAZARDS.stormHull[0], HAZARDS.stormHull[1]);
+      const hullBefore = ship.hull;
       damageHull(ship, hit);
-      out.text = `The storm scoured the hull for ${hit} damage.`;
+      out.text = `The storm scoured the hull for ${formatDamage(hullBefore - ship.hull)} damage.`;
     } else {
       out.days = 2;
       out.text = 'You sheltered in a planet shadow until the storm spent itself.';

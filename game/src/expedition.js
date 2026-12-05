@@ -5,7 +5,7 @@
 import { DEFAULT_SEED, EXPEDITION_DAYS, CHART_FRAGMENTS_TO_WIN, ECONOMY, HAZARDS, MINE, SCAN, SCORE } from './config.js';
 import { makeRng, rngInt } from './random.js';
 import { generateGalaxy, systemById, systemDistance, stationSystems } from './galaxy.js';
-import { createShip, jumpFuelCost, canJump, damageHull, addCargo, cargoFull } from './ship.js';
+import { createShip, jumpFuelCost, canJump, damageHull, formatDamage, addCargo, cargoFull } from './ship.js';
 import { createLog, addLogEntry, logDiscovery, logWarning, logTrade, discoveryCount } from './log.js';
 import { traitSummary } from './scan.js';
 import { rollArrivalEvent } from './events.js';
@@ -116,8 +116,12 @@ export function revealPlanet(exp, planet) {
   }
   if (planet.traits.hazard) {
     const hit = HAZARDS.hazardPlanetHull;
+    const hullBefore = exp.ship.hull;
     damageHull(exp.ship, hit);
-    logWarning(exp.log, exp.day, `Radiation belts around ${planet.name} scoured the hull (−${hit}).`);
+    // Log the damage actually taken: Ablative Shielding halves it, and
+    // the hull floor can shave the last points off a killing blow.
+    const taken = hullBefore - exp.ship.hull;
+    logWarning(exp.log, exp.day, `Radiation belts around ${planet.name} scoured the hull (−${formatDamage(taken)}).`);
   }
   checkExpeditionEnd(exp);
   return summary;
@@ -162,9 +166,11 @@ export function investigatePlanet(exp, planet) {
     setBanner(exp, 'fragment', 'Chart fragment recovered', `${planet.name} gives up its fragment. ${exp.ship.fragments} of ${CHART_FRAGMENTS_TO_WIN} aboard.`);
   } else if (t.anomaly === 'trap') {
     const hit = rngInt(exp.rng, 6, 12);
+    const hullBefore = exp.ship.hull;
     damageHull(exp.ship, hit);
-    findings.push(`the anomaly flared — hull −${hit}`);
-    logWarning(exp.log, exp.day, `Anomaly flare at ${planet.name}: hull −${hit}.`);
+    const taken = formatDamage(hullBefore - exp.ship.hull);
+    findings.push(`the anomaly flared — hull −${taken}`);
+    logWarning(exp.log, exp.day, `Anomaly flare at ${planet.name}: hull −${taken}.`);
   }
   if (t.ruins) {
     const value = rngInt(exp.rng, ECONOMY.artifactValue[0], ECONOMY.artifactValue[1]);
@@ -233,7 +239,7 @@ function finishExpedition(exp, outcome) {
     won: 'The Meridian Charts are whole again. Solace Station lights the docking bay in your honour.',
     destroyed: 'The Farlight breaks up in the dark. The charts stay lost.',
     stranded: 'Tanks dry, no station in reach. The beacon fades with the batteries.',
-    recalled: 'Day 60: the survey office recalls the expedition. The fragments found still earn their keep.',
+    recalled: `Day ${EXPEDITION_DAYS}: the survey office recalls the expedition. The fragments found still earn their keep.`,
   };
   setBanner(exp, outcome === 'won' ? 'won' : 'lost', outcome === 'won' ? 'Expedition complete' : 'Expedition over', lines[outcome]);
   addLogEntry(exp.log, exp.day, 'note', `Expedition ended: ${outcome}. Final score ${computeScore(exp)}.`);
