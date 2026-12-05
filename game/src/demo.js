@@ -48,13 +48,18 @@ function travelToward(exp, targetId, maxHops = 6) {
   }
 }
 
-function poseShipNear(exp, planet, offsetX, offsetY) {
+// Pose the ship on the run from the star out to the hero planet, nose
+// toward it and burning: star, hero and neighbouring worlds share the
+// frame instead of one planet alone in the dark.
+function poseShipToward(exp, planet, fraction) {
   const pos = planetPosition(planet);
-  exp.ship.x = pos.x + offsetX;
-  exp.ship.y = pos.y + offsetY;
-  exp.ship.vx = 55;
-  exp.ship.vy = -18;
-  exp.ship.angle = Math.atan2(-18, 55);
+  exp.ship.x = pos.x * fraction;
+  exp.ship.y = pos.y * fraction;
+  const dx = pos.x - exp.ship.x;
+  const dy = pos.y - exp.ship.y;
+  exp.ship.angle = Math.atan2(dy, dx);
+  exp.ship.vx = Math.cos(exp.ship.angle) * 70;
+  exp.ship.vy = Math.sin(exp.ship.angle) * 70;
   exp.ship.thrusting = true;
   exp.selectedPlanetId = planet.id;
 }
@@ -79,8 +84,8 @@ export function setupCoverDemo(exp, extras) {
     for (let i = 0; i < 4; i += 1) mineTick(exp, mineTarget, 2);
   }
   const hero = system.planets.find((p) => p.type === 'ringed') ?? fragmentPlanet ?? system.planets[0];
-  poseShipNear(exp, hero, -150, 105);
-  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 150, maxRadius: 420, revealed: system.planets.map((p) => p.id), done: false };
+  poseShipToward(exp, hero, 0.52);
+  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 40, maxRadius: 420, revealed: system.planets.map((p) => p.id), done: false };
   return extras;
 }
 
@@ -125,8 +130,8 @@ export function setupScanDemo(exp, extras) {
   for (const planet of system.planets) {
     if (planet.id !== hero.id) revealPlanet(exp, planet);
   }
-  poseShipNear(exp, hero, -150, 90);
-  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 190, maxRadius: 420, revealed: [hero.id], done: false };
+  poseShipToward(exp, hero, 0.58);
+  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 60, maxRadius: 420, revealed: [hero.id], done: false };
   extras.flashPlanetId = hero.id;
   return extras;
 }

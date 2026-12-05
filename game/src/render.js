@@ -11,6 +11,10 @@ import { systemDistance } from './galaxy.js';
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
 
+// System view draws the world slightly zoomed out so the star, the ship
+// and several planets share one frame: a survey you can read at a glance.
+export const SYSTEM_VIEW_SCALE = 0.84;
+
 const planetDetailCache = new Map();
 
 function planetDetails(planet) {
@@ -124,8 +128,8 @@ export function createRenderer(canvas, seed) {
   }
 
   function drawStation(sx, sy, time) {
-    const x = sx + 120;
-    const y = sy - 90;
+    const x = sx + 120 * SYSTEM_VIEW_SCALE;
+    const y = sy - 90 * SYSTEM_VIEW_SCALE;
     ctx.save();
     ctx.translate(x, y);
     ctx.strokeStyle = 'rgba(160,220,255,0.9)';
@@ -145,7 +149,7 @@ export function createRenderer(canvas, seed) {
 
   function drawPlanetBody(planet, x, y, time) {
     const detail = planetDetails(planet);
-    const r = planet.size;
+    const r = planet.size * SYSTEM_VIEW_SCALE;
     const hue = planet.hue;
     ctx.save();
     ctx.translate(x, y);
@@ -236,10 +240,10 @@ export function createRenderer(canvas, seed) {
 
   function drawTraitIcons(planet, x, y, deep, time) {
     if (!planet.scanned) {
-      ctx.fillStyle = 'rgba(200,215,240,0.75)';
-      ctx.font = 'bold 15px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(200,215,240,0.85)';
+      ctx.font = 'bold 17px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('?', x, y - planet.size - 8);
+      ctx.fillText('?', x, y - planet.size * SYSTEM_VIEW_SCALE - 8);
       return;
     }
     const t = planet.traits;
@@ -252,12 +256,12 @@ export function createRenderer(canvas, seed) {
       icons.push(['✦', known ? '#7df0ff' : '#ffb37d']);
     }
     if (t.hazard) icons.push(['☠', '#ff7d7d']);
-    ctx.font = '13px system-ui, sans-serif';
+    ctx.font = '15px system-ui, sans-serif';
     ctx.textAlign = 'center';
     icons.forEach(([glyph, colour], i) => {
       ctx.fillStyle = colour;
       const bob = Math.sin(time * 2.4 + i) * 1.6;
-      ctx.fillText(glyph, x + (i - (icons.length - 1) / 2) * 16, y - planet.size - 10 + bob);
+      ctx.fillText(glyph, x + (i - (icons.length - 1) / 2) * 18, y - planet.size * SYSTEM_VIEW_SCALE - 10 + bob);
     });
   }
 
@@ -274,8 +278,9 @@ export function createRenderer(canvas, seed) {
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate(ship.angle);
+    ctx.scale(1.35, 1.35); // a silhouette you can pick out across the system
     if (ship.thrusting) {
-      const flicker = 16 + Math.random() * 12;
+      const flicker = 20 + Math.random() * 14;
       const flame = ctx.createLinearGradient(-12, 0, -12 - flicker, 0);
       flame.addColorStop(0, 'rgba(190,240,255,0.95)');
       flame.addColorStop(0.4, 'rgba(90,180,255,0.75)');
@@ -330,7 +335,7 @@ export function createRenderer(canvas, seed) {
       ctx.globalAlpha = 1 - p.age / p.life;
       ctx.fillStyle = p.colour;
       ctx.beginPath();
-      ctx.arc(p.x - camX + VIEW_W / 2, p.y - camY + VIEW_H / 2, 2.2, 0, Math.PI * 2);
+      ctx.arc((p.x - camX) * SYSTEM_VIEW_SCALE + VIEW_W / 2, (p.y - camY) * SYSTEM_VIEW_SCALE + VIEW_H / 2, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -345,7 +350,7 @@ export function createRenderer(canvas, seed) {
     const targetY = ship.y * 0.72;
     camera.x += (targetX - camera.x) * Math.min(1, dt * 3.2);
     camera.y += (targetY - camera.y) * Math.min(1, dt * 3.2);
-    const toScreen = (x, y) => [x - camera.x + VIEW_W / 2, y - camera.y + VIEW_H / 2];
+    const toScreen = (x, y) => [(x - camera.x) * SYSTEM_VIEW_SCALE + VIEW_W / 2, (y - camera.y) * SYSTEM_VIEW_SCALE + VIEW_H / 2];
 
     drawStarfield(camera.x, camera.y, time);
     drawNebula(system, time);
@@ -355,7 +360,7 @@ export function createRenderer(canvas, seed) {
     ctx.lineWidth = 1;
     for (const planet of system.planets) {
       ctx.beginPath();
-      ctx.arc(starX, starY, planet.orbitRadius, 0, Math.PI * 2);
+      ctx.arc(starX, starY, planet.orbitRadius * SYSTEM_VIEW_SCALE, 0, Math.PI * 2);
       ctx.stroke();
     }
     drawStar(system, starX, starY, time);
@@ -365,18 +370,18 @@ export function createRenderer(canvas, seed) {
     const [shipX, shipY] = toScreen(ship.x, ship.y);
     ctx.strokeStyle = 'rgba(125,220,255,0.10)';
     ctx.beginPath();
-    ctx.arc(shipX, shipY, scanRange(ship), 0, Math.PI * 2);
+    ctx.arc(shipX, shipY, scanRange(ship) * SYSTEM_VIEW_SCALE, 0, Math.PI * 2);
     ctx.stroke();
     if (pulse && !pulse.done) {
       const [px, py] = toScreen(pulse.x, pulse.y);
       ctx.strokeStyle = 'rgba(125,240,255,0.85)';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(px, py, pulse.radius, 0, Math.PI * 2);
+      ctx.arc(px, py, pulse.radius * SYSTEM_VIEW_SCALE, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(125,240,255,0.3)';
       ctx.beginPath();
-      ctx.arc(px, py, Math.max(0, pulse.radius - 14), 0, Math.PI * 2);
+      ctx.arc(px, py, Math.max(0, pulse.radius * SYSTEM_VIEW_SCALE - 14), 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -392,21 +397,21 @@ export function createRenderer(canvas, seed) {
         ctx.strokeStyle = `rgba(160,250,255,${0.9 * (1 - k)})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(x, y, planet.size + 6 + k * 26, 0, Math.PI * 2);
+        ctx.arc(x, y, planet.size * SYSTEM_VIEW_SCALE + 6 + k * 26, 0, Math.PI * 2);
         ctx.stroke();
       }
       drawTraitIcons(planet, x, y, ship.stats.deepScan, time);
       if (planet.scanned || exp.selectedPlanetId === planet.id) {
-        ctx.fillStyle = 'rgba(220,235,255,0.92)';
-        ctx.font = '12px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(220,235,255,0.95)';
+        ctx.font = '13px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(planet.name, x, y + planet.size + 16);
+        ctx.fillText(planet.name, x, y + planet.size * SYSTEM_VIEW_SCALE + 17);
       }
       if (exp.selectedPlanetId === planet.id) {
         ctx.strokeStyle = 'rgba(255,215,106,0.9)';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(x, y, planet.size + 9, 0, Math.PI * 2);
+        ctx.arc(x, y, planet.size * SYSTEM_VIEW_SCALE + 9, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -500,7 +505,7 @@ export function createRenderer(canvas, seed) {
       ctx.fill();
       ctx.fillStyle = isHere ? '#ffffff' : `hsl(${system.starHue}, 85%, 72%)`;
       ctx.beginPath();
-      ctx.arc(x, y, isHere ? 5 : 3.6, 0, Math.PI * 2);
+      ctx.arc(x, y, isHere ? 5.5 : 4.2, 0, Math.PI * 2);
       ctx.fill();
       if (isHere) {
         ctx.strokeStyle = 'rgba(255,255,255,0.9)';
@@ -508,10 +513,10 @@ export function createRenderer(canvas, seed) {
         ctx.arc(x, y, 10 + Math.sin(time * 3) * 1.5, 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.font = '11px system-ui, sans-serif';
+      ctx.font = '12.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = system.visited ? 'rgba(225,238,255,0.95)' : 'rgba(160,180,210,0.75)';
-      ctx.fillText(system.name, x, y - 12);
+      ctx.fillStyle = system.visited ? 'rgba(225,238,255,0.95)' : 'rgba(175,195,220,0.85)';
+      ctx.fillText(system.name, x, y - 13);
       const tags = [];
       if (system.station) tags.push('⚓');
       if (system.visited) tags.push('✓');

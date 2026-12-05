@@ -51,10 +51,14 @@ export function stepOrbits(planets, dt) {
 
 // What a scan tells the player about one planet. `deep` (Deep Scanner)
 // resolves anomalies into fragment vs trap; a plain scan only flags them.
+const DEPOSIT_WORDS = ['none', 'sparse', 'modest', 'rich', 'rich', 'rich'];
+
 export function describeTraits(planet, deep) {
   const t = planet.traits;
   const lines = [];
-  if (t.deposits > 0) lines.push(`Ore deposits: ${'▮'.repeat(t.deposits)}${'▯'.repeat(Math.max(0, 5 - t.deposits))}`);
+  // Plain words, not block glyphs: the readout must read cleanly in any
+  // font a desktop browser ships, with no missing-glyph boxes.
+  if (t.deposits > 0) lines.push(`Ore deposits: ${DEPOSIT_WORDS[t.deposits] ?? 'rich'} (${t.deposits}/5)`);
   else lines.push('Ore deposits: none');
   if (t.ruins) lines.push('Ruins detected — artifact likely');
   if (t.derelict) lines.push('Derelict hulk in orbit — salvage possible');

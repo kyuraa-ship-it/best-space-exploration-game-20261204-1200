@@ -4,7 +4,8 @@
 // and forwards button presses through callbacks.
 
 import { EXPEDITION_DAYS, CHART_FRAGMENTS_TO_WIN, ECONOMY } from './config.js';
-import { currentSystem, selectedPlanet, daysRemaining, computeScore } from './expedition.js';
+import { currentSystem, selectedPlanet, daysRemaining, computeScore, nextObjective } from './expedition.js';
+import { formatDamage } from './ship.js';
 import { describeTraits } from './scan.js';
 import { availableUpgrades } from './economy.js';
 import { recentEntries } from './log.js';
@@ -46,7 +47,8 @@ export function createUi(root, callbacks) {
   const cargoBar = bar('Cargo (ore)', 'cargo');
   const creditsLine = el('div', 'credits', '');
   const systemLine = el('div', 'system-line', '');
-  leftPanel.append(fuelBar.wrap, hullBar.wrap, cargoBar.wrap, creditsLine, systemLine);
+  const objectiveLine = el('div', 'objective-line', '');
+  leftPanel.append(fuelBar.wrap, hullBar.wrap, cargoBar.wrap, creditsLine, systemLine, objectiveLine);
 
   const actions = el('div', 'actions');
   const scanBtn = el('button', 'btn primary', 'Scan (S)');
@@ -211,7 +213,10 @@ export function createUi(root, callbacks) {
     const system = currentSystem(exp);
     setText(stationTitle, `${system.name} Station`);
     const ship = exp.ship;
-    setText(sellBtn, `Sell ore (${Math.floor(ship.cargo)} × ${ECONOMY.orePrice} cr)`);
+    // The label quotes the exact hold and the exact proceeds sellOre
+    // will pay (cargo can be fractional after a partial mine).
+    const proceeds = Math.round(ship.cargo * ECONOMY.orePrice * 10) / 10;
+    setText(sellBtn, `Sell ore (${formatDamage(Math.round(ship.cargo * 10) / 10)} ore → ${formatDamage(proceeds)} cr)`);
     setText(buyFuelBtn, `Buy fuel (fill tanks, ${ECONOMY.fuelPrice} cr/unit)`);
     setText(repairBtn, `Repair hull (${ECONOMY.repairPrice} cr/point)`);
     for (const upgrade of availableUpgrades(ship)) {
@@ -294,9 +299,10 @@ export function createUi(root, callbacks) {
     setBar(cargoBar, ship.cargo, ship.stats.cargoCapacity, `${Math.floor(ship.cargo)}/${ship.stats.cargoCapacity}`);
     fuelBar.fill.classList.toggle('low', ship.fuel < 22);
     hullBar.fill.classList.toggle('low', ship.hull < 30);
-    creditsLine.textContent = `Credits: ${ship.credits}`;
+    creditsLine.textContent = `Credits: ${formatDamage(Math.round(ship.credits * 10) / 10)}`;
     const system = currentSystem(exp);
     systemLine.textContent = `${system.name}${system.nebula ? ' · nebula (hull drain)' : ''}${system.station ? ' · station' : ''}`;
+    setText(objectiveLine, `Objective: ${nextObjective(exp)}`);
     scanBtn.disabled = exp.scanCooldown > 0 || exp.docked;
     scanBtn.textContent = exp.scanCooldown > 0 ? `Scan (${exp.scanCooldown.toFixed(1)}s)` : 'Scan (S)';
     dockBtn.disabled = !system.station || exp.docked;

@@ -32,6 +32,7 @@ export function createExpedition(seed = DEFAULT_SEED) {
     outcome: null, // 'won' | 'destroyed' | 'stranded' | 'recalled'
     mining: null, // {planetId, progress} while holding position over a deposit
     scanCooldown: 0,
+    nebulaDrain: 0, // hull points lost to nebula corrosion since the last log line
   };
 }
 
@@ -255,4 +256,32 @@ export function checkExpeditionEnd(exp) {
 
 export function daysRemaining(exp) {
   return Math.max(0, EXPEDITION_DAYS - exp.day + 1);
+}
+
+// The one next step the expedition is asking for, in plain words: what
+// the current state makes worth doing next. Pure state reading — the UI
+// shows it verbatim and the harness can assert on it.
+export function nextObjective(exp) {
+  if (exp.over) return 'Expedition over — start a new survey.';
+  const system = currentSystem(exp);
+  const home = systemById(exp.galaxy, exp.galaxy.homeId);
+  if (exp.ship.fragments >= CHART_FRAGMENTS_TO_WIN) {
+    if (system.id === home.id) return 'All fragments aboard — dock at Solace Station.';
+    return `All fragments aboard — return to Solace Station (${Math.round(systemDistance(system, home))}u) and dock.`;
+  }
+  const fragmentHere = system.planets.find((p) => p.scanned && !p.looted && p.traits.anomaly === 'fragment');
+  if (fragmentHere) return `Investigate ${fragmentHere.name} — a Meridian Chart fragment is there.`;
+  const anomalyHere = system.planets.find((p) => p.scanned && !p.looted && p.traits.anomaly);
+  if (anomalyHere) return `Investigate ${anomalyHere.name} — anomaly unresolved (fragment or flare).`;
+  const uncharted = system.planets.filter((p) => !p.scanned).length;
+  if (uncharted > 0) return `Scan this system (S) — ${uncharted} world${uncharted === 1 ? '' : 's'} uncharted.`;
+  const findHere = system.planets.find((p) => p.scanned && !p.looted && (p.traits.ruins || p.traits.derelict));
+  if (findHere) return `Investigate ${findHere.name} — ${findHere.traits.ruins ? 'ruins' : 'a derelict hulk'} await.`;
+  const oreHere = system.planets.find((p) => p.scanned && p.traits.deposits > 0 && !p.minedOut);
+  if (oreHere && exp.ship.cargo < exp.ship.stats.cargoCapacity) return `Mine ${oreHere.name}, then sell at a station.`;
+  const outward = exp.galaxy.systems
+    .filter((s) => s.id !== system.id && s.planets.some((p) => !p.scanned))
+    .sort((a, b) => systemDistance(system, a) - systemDistance(system, b))[0];
+  if (outward) return `Jump to ${outward.name} (${jumpFuelCost(exp.ship, systemDistance(system, outward))} fuel) — uncharted worlds.`;
+  return 'Every charted world is worked — push outward.';
 }

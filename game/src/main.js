@@ -16,7 +16,7 @@ import { createScanPulse, stepScanPulse, stepOrbits, planetPosition } from './sc
 import { sellOre, buyFuel, repairHull, buyUpgrade } from './economy.js';
 import { resolveEvent } from './events.js';
 import { addLogEntry, logWarning } from './log.js';
-import { createRenderer, VIEW_W, VIEW_H } from './render.js';
+import { createRenderer, VIEW_W, VIEW_H, SYSTEM_VIEW_SCALE } from './render.js';
 import { createUi } from './ui.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -42,6 +42,10 @@ let endSoundPlayed = false;
 if (demoId) {
   setupDemo(exp, demoId, extras);
   if (extras.flashPlanetId) renderer.flashPlanet(extras.flashPlanetId, 0.4);
+  // Snap the camera to its lean target so the staged framing (and a
+  // scan pulse still in flight) is what a screenshot catches.
+  renderer.camera.x = exp.ship.x * 0.72;
+  renderer.camera.y = exp.ship.y * 0.72;
   started = true;
 }
 
@@ -237,8 +241,8 @@ const input = createInput(canvas, {
       if (best) extras.selectedSystemId = best.id;
       return;
     }
-    const worldX = x + renderer.camera.x - VIEW_W / 2;
-    const worldY = y + renderer.camera.y - VIEW_H / 2;
+    const worldX = (x - VIEW_W / 2) / SYSTEM_VIEW_SCALE + renderer.camera.x;
+    const worldY = (y - VIEW_H / 2) / SYSTEM_VIEW_SCALE + renderer.camera.y;
     const system = currentSystem(exp);
     let best = null;
     let bestDist = 70;
@@ -261,13 +265,24 @@ function stepGame(dt) {
   if (exp.over || !started || exp.docked || exp.pendingEvent) return;
 
   if (exp.view === 'system') {
-    const shipScreenX = exp.ship.x - renderer.camera.x + VIEW_W / 2;
-    const shipScreenY = exp.ship.y - renderer.camera.y + VIEW_H / 2;
+    const shipScreenX = (exp.ship.x - renderer.camera.x) * SYSTEM_VIEW_SCALE + VIEW_W / 2;
+    const shipScreenY = (exp.ship.y - renderer.camera.y) * SYSTEM_VIEW_SCALE + VIEW_H / 2;
     const intent = input.flightIntent(shipScreenX, shipScreenY);
     stepShipPhysics(exp.ship, intent, dt);
     audio.setThrust(exp.ship.thrusting);
     if (system.nebula) {
+      // Nebula corrosion is continuous, so the log speaks in instalments:
+      // every 6 hull points actually lost earn one warning line naming
+      // the damage taken (shielding already applied).
+      const hullBefore = exp.ship.hull;
       damageHull(exp.ship, HAZARDS.nebulaHullPerSecond * dt);
+      exp.nebulaDrain += hullBefore - exp.ship.hull;
+      if (exp.nebulaDrain >= 6) {
+        logWarning(exp.log, exp.day, `Nebula corrosion scoured the hull (−${exp.nebulaDrain.toFixed(1)}).`);
+        exp.nebulaDrain = 0;
+      }
+    } else {
+      exp.nebulaDrain = 0;
     }
     // Mining: hold E (or the Mine toggle) near a deposit world.
     extras.miningBeam = null;

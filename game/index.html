@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M28 16 L8 7 L12 16 L8 25 Z' fill='%23aef3ff'/%3E%3C/svg%3E">
 <title>Farlight Drift — a Meridian survey expedition</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -28,11 +29,16 @@
   }
   .panel h3 { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #9fd8ff; margin-bottom: 8px; }
   .panel h4 { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #9fd8ff; margin: 10px 0 6px; }
-  .left-panel { left: 12px; top: 52px; width: 252px; }
+  .left-panel { left: 12px; top: 52px; width: 262px; }
   .right-panel { right: 12px; top: 52px; width: 320px; }
   .jump-panel { right: 12px; top: 52px; width: 340px; }
-  .station-panel { left: 50%; top: 54px; transform: translateX(-50%); width: 430px; max-height: 78%; display: flex; flex-direction: column; pointer-events: auto; }
-  .station-body { overflow-y: auto; min-height: 0; }
+  .station-panel { left: 50%; top: 54px; transform: translateX(-50%); width: min(430px, 94vw); max-height: 82%; display: flex; flex-direction: column; pointer-events: auto; }
+  .station-body { overflow-y: auto; min-height: 0; padding-right: 4px; }
+  .objective-line { font-size: 12.5px; line-height: 1.45; color: #aef3ff; background: rgba(18,60,90,.45); border: 1px solid rgba(125,240,255,.3); border-radius: 7px; padding: 6px 8px; margin-top: 2px; }
+  .log-list, .jump-list, .station-body { scrollbar-width: thin; scrollbar-color: rgba(125,190,255,.45) rgba(8,14,28,.4); }
+  .log-list::-webkit-scrollbar, .jump-list::-webkit-scrollbar, .station-body::-webkit-scrollbar { width: 8px; }
+  .log-list::-webkit-scrollbar-thumb, .jump-list::-webkit-scrollbar-thumb, .station-body::-webkit-scrollbar-thumb { background: rgba(125,190,255,.4); border-radius: 4px; }
+  .log-list::-webkit-scrollbar-track, .jump-list::-webkit-scrollbar-track, .station-body::-webkit-scrollbar-track { background: rgba(8,14,28,.4); }
 
   .stat { margin-bottom: 7px; }
   .stat-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
@@ -75,12 +81,12 @@
   .jump-row.selected { border-color: #ffd76a; background: rgba(70,56,20,.9); }
   .jump-row.unreachable { opacity: .5; }
 
-  .upgrade-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(125,190,255,.12); }
+  .upgrade-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid rgba(125,190,255,.12); }
   .upgrade-name { font-size: 13px; color: #e8f2ff; }
   .upgrade-blurb { font-size: 11.5px; color: #a9c4e4; }
 
   .banner {
-    position: absolute; top: 58px; left: 50%; transform: translateX(-50%); max-width: 560px;
+    position: absolute; top: 58px; left: 50%; transform: translateX(-50%); max-width: min(560px, 44vw);
     background: rgba(8,20,38,.92); border: 1px solid rgba(125,240,255,.55); border-radius: 10px;
     padding: 10px 18px; text-align: center; pointer-events: none;
   }
@@ -112,6 +118,15 @@
   .hint-bar {
     position: absolute; bottom: 6px; right: 14px; font-size: 11.5px; color: rgba(180,205,235,.75);
     letter-spacing: .05em; pointer-events: none;
+  }
+
+  /* Narrower windows: panels shrink instead of covering each other. */
+  @media (max-width: 1120px) {
+    .left-panel { width: 222px; }
+    .right-panel { width: 268px; }
+    .jump-panel { width: 292px; }
+    .log-list { max-height: 240px; }
+    .jump-list { max-height: 260px; }
   }
 </style>
 </head>
