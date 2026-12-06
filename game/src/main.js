@@ -21,6 +21,7 @@ import { createUi } from './ui.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { setupDemo } from './demo.js';
+import { plotCourse, frontierMultiplier } from './course.js';
 
 const params = new URLSearchParams(window.location.search);
 const seed = Number(params.get('seed')) || DEFAULT_SEED;
@@ -44,8 +45,8 @@ if (demoId) {
   if (extras.flashPlanetId) renderer.flashPlanet(extras.flashPlanetId, 0.4);
   // Snap the camera to its lean target so the staged framing (and a
   // scan pulse still in flight) is what a screenshot catches.
-  renderer.camera.x = exp.ship.x * 0.72;
-  renderer.camera.y = exp.ship.y * 0.72;
+  renderer.camera.x = exp.ship.x * 0.72 - (exp.docked ? 260 : 0);
+  renderer.camera.y = exp.ship.y * 0.72 + (exp.docked ? 60 : 0);
   started = true;
 }
 
@@ -151,20 +152,32 @@ const ui = createUi(document.getElementById('ui'), {
   },
   onJump() {
     if (!extras.selectedSystemId) return;
-    const result = jumpToSystem(exp, extras.selectedSystemId);
+    // A plotted course jumps its first hop; a direct neighbour is a
+    // one-hop course, so both cases share this path.
+    const course = plotCourse(exp.galaxy, exp.ship, exp.systemId, extras.selectedSystemId);
+    if (!course.reachable || !course.hops.length) {
+      ui.showBanner('note', 'Jump refused', 'No course at this drive range — upgrade the Ion Drive.', extras.time);
+      return;
+    }
+    const destination = exp.galaxy.systems.find((s) => s.id === extras.selectedSystemId);
+    const result = jumpToSystem(exp, course.hops[0]);
     if (result.ok) {
       exp.view = 'system';
       extras.pulse = null;
       audio.jump();
+      if (course.hops.length > 1) {
+        ui.showBanner('note', 'Course hop', `Hop 1 of ${course.hops.length} toward ${destination.name} complete. Reopen the galaxy map to continue the course.`, extras.time);
+      }
       if (exp.pendingEvent) ui.showEvent(exp.pendingEvent);
     } else {
       ui.showBanner('note', 'Jump refused', result.reason, extras.time);
     }
   },
   onSellOre() {
-    const result = sellOre(exp.ship);
+    const premium = frontierMultiplier(exp.galaxy, currentSystem(exp));
+    const result = sellOre(exp.ship, premium);
     if (result.ok) {
-      logTradeResult(exp, `Sold ${result.sold} ore for ${result.earned} credits.`);
+      logTradeResult(exp, `Sold ${result.sold} ore for ${result.earned} credits${premium > 1.05 ? ` (frontier ×${premium.toFixed(1)})` : ''}.`);
       audio.click();
     } else ui.showBanner('note', 'Trade', result.reason, extras.time);
   },
@@ -336,4 +349,10 @@ announceBanner();
 requestAnimationFrame(frame);
 
 // Exposed for headless checks: the live expedition and a manual stepper.
-window.__farlight = { get expedition() { return exp; }, stepGame, extras };
+window.__farlight = {
+  get expedition() { return exp; },
+  stepGame,
+  extras,
+  frontierMultiplier: (systemId) => frontierMultiplier(exp.galaxy, exp.galaxy.systems.find((s) => s.id === systemId)),
+  plotCourse: (toId) => plotCourse(exp.galaxy, exp.ship, exp.systemId, toId),
+};

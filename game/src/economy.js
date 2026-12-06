@@ -5,13 +5,17 @@
 import { ECONOMY, UPGRADES } from './config.js';
 import { refreshDerivedStats } from './ship.js';
 
-export function sellOre(ship) {
+// Ore pays the frontier multiplier of the station buying it: hauling a
+// full hold to a deep-frontier station earns up to 2.6x the Solace
+// price, at the cost of the fuel and days to get there. The multiplier
+// defaults to 1 (home waters) so headless callers stay honest.
+export function sellOre(ship, priceMultiplier = 1) {
   if (ship.cargo <= 0) return { ok: false, reason: 'Cargo hold is empty.' };
-  const earned = ship.cargo * ECONOMY.orePrice;
+  const earned = Math.round(ship.cargo * ECONOMY.orePrice * priceMultiplier * 10) / 10;
   const sold = ship.cargo;
   ship.cargo = 0;
   ship.credits += earned;
-  return { ok: true, sold, earned };
+  return { ok: true, sold, earned, priceMultiplier };
 }
 
 export function buyFuel(ship, amount) {

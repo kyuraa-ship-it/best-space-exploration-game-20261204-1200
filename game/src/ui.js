@@ -9,6 +9,8 @@ import { formatDamage } from './ship.js';
 import { describeTraits } from './scan.js';
 import { availableUpgrades } from './economy.js';
 import { recentEntries } from './log.js';
+import { frontierMultiplier, depthLabel, plotCourse, courseSummary } from './course.js';
+import { planetPosition } from './scan.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -77,10 +79,11 @@ export function createUi(root, callbacks) {
 
   const jumpPanel = el('div', 'panel jump-panel hidden');
   jumpPanel.append(el('h3', '', 'Jump planner'));
+  const courseLine = el('div', 'course-line', 'Select a system to plot a course.');
   const jumpList = el('div', 'jump-list');
   const jumpBtn = el('button', 'btn primary', 'Jump (1 day)');
   jumpBtn.addEventListener('click', () => callbacks.onJump());
-  jumpPanel.append(jumpList, jumpBtn);
+  jumpPanel.append(courseLine, jumpList, jumpBtn);
 
   const stationPanel = el('div', 'panel station-panel hidden');
   const stationTitle = el('h3', '', 'Station');
@@ -114,8 +117,10 @@ export function createUi(root, callbacks) {
       <span><b>M</b> galaxy map &amp; jumps</span>
       <span><b>Click</b> select planet or system</span>
     </div>
-    <p class="hint">Fuel and days make every route a decision. Nebulae are rich and corrosive.
-    Anomalies may hide a fragment — or a flare. A Deep Scanner tells them apart.</p>`;
+    <p class="hint">Plot a course on the galaxy map: every jump costs fuel and a day, and the deep
+    frontier pays up to ×2.6 for charts, ore and salvage. Nebulae are rich and corrosive.
+    Anomalies may hide a fragment — or a flare. A Deep Scanner tells them apart, and a ruin
+    star-map points at the next fragment.</p>`;
   const launchBtn = el('button', 'btn primary big', 'Launch expedition');
   launchBtn.addEventListener('click', () => callbacks.onLaunch());
   startOverlay.append(launchBtn);
@@ -144,7 +149,7 @@ export function createUi(root, callbacks) {
     if (exp.log.entries.length === lastLogLength) return;
     lastLogLength = exp.log.entries.length;
     logList.innerHTML = '';
-    for (const entry of recentEntries(exp.log, 14)) {
+    for (const entry of recentEntries(exp.log, 8)) {
       const row = el('div', `log-entry ${entry.kind}`);
       row.append(el('span', 'log-day', `d${entry.day}`), el('span', '', entry.text));
       logList.append(row);
@@ -169,6 +174,10 @@ export function createUi(root, callbacks) {
     if (planet.scanned && planet.traits.deposits > 0) {
       lines.push(planet.minedOut ? 'Deposits mined out.' : `Ore remaining: ${Math.ceil(planet.depositsLeft)}`);
     }
+    const pos = planetPosition(planet);
+    const dist = Math.round(Math.hypot(pos.x - exp.ship.x, pos.y - exp.ship.y));
+    const premium = frontierMultiplier(exp.galaxy, currentSystem(exp));
+    lines.push(`Course: ${dist}u to fly${premium > 1.05 ? ` · ${depthLabel(exp.galaxy, currentSystem(exp))} pays ×${premium.toFixed(1)}` : ''}`);
     const text = lines.join('\n');
     if (text === lastReadoutText) return;
     lastReadoutText = text;
@@ -214,9 +223,11 @@ export function createUi(root, callbacks) {
     setText(stationTitle, `${system.name} Station`);
     const ship = exp.ship;
     // The label quotes the exact hold and the exact proceeds sellOre
-    // will pay (cargo can be fractional after a partial mine).
-    const proceeds = Math.round(ship.cargo * ECONOMY.orePrice * 10) / 10;
-    setText(sellBtn, `Sell ore (${formatDamage(Math.round(ship.cargo * 10) / 10)} ore → ${formatDamage(proceeds)} cr)`);
+    // will pay at this station's frontier multiplier (cargo can be
+    // fractional after a partial mine).
+    const premium = frontierMultiplier(exp.galaxy, system);
+    const proceeds = Math.round(ship.cargo * ECONOMY.orePrice * premium * 10) / 10;
+    setText(sellBtn, `Sell ore (${formatDamage(Math.round(ship.cargo * 10) / 10)} ore → ${formatDamage(proceeds)} cr${premium > 1.05 ? ` · frontier ×${premium.toFixed(1)}` : ''})`);
     setText(buyFuelBtn, `Buy fuel (fill tanks, ${ECONOMY.fuelPrice} cr/unit)`);
     setText(repairBtn, `Repair hull (${ECONOMY.repairPrice} cr/point)`);
     for (const upgrade of availableUpgrades(ship)) {
@@ -254,15 +265,37 @@ export function createUi(root, callbacks) {
         row.addEventListener('click', () => callbacks.onSelectSystem(s.id));
         jumpRows.set(s.id, row);
       }
-      const className = `jump-row${s.id === selectedSystemId ? ' selected' : ''}${option.reachable ? '' : ' unreachable'}`;
+      const course = plotCourse(exp.galaxy, exp.ship, currentSystem(exp).id, s.id);
+      const className = `jump-row${s.id === selectedSystemId ? ' selected' : ''}${course.reachable ? '' : ' unreachable'}`;
       if (row.className !== className) row.className = className;
-      const tags = [s.station ? '⚓ station' : '', s.nebula ? 'nebula' : '', s.visited ? 'charted' : 'uncharted'].filter(Boolean).join(' · ');
-      setText(row, `${s.name} — ${Math.round(option.distance)}u · ${option.fuelCost} fuel · ${tags}`);
+      const premium = frontierMultiplier(exp.galaxy, s);
+      const tags = [
+        s.station ? '⚓ station' : '',
+        s.nebula ? 'nebula' : '',
+        s.visited ? 'charted' : 'uncharted',
+        premium > 1.5 ? `frontier ×${premium.toFixed(1)}` : '',
+      ].filter(Boolean).join(' · ');
+      setText(row, course.reachable
+        ? `${s.name} — ${course.hops.length} jump${course.hops.length === 1 ? '' : 's'} · ${course.totalFuel} fuel · ${tags}`
+        : `${s.name} — no course at this drive range · ${tags}`);
       if (reorder) jumpList.append(row);
     }
     const chosen = options.find((o) => o.system.id === selectedSystemId);
-    jumpBtn.disabled = !chosen || !chosen.reachable;
-    setText(jumpBtn, chosen ? `Jump to ${chosen.system.name} (${chosen.fuelCost} fuel, 1 day)` : 'Jump (1 day)');
+    if (chosen) {
+      const course = plotCourse(exp.galaxy, exp.ship, currentSystem(exp).id, chosen.system.id);
+      setText(courseLine, courseSummary(exp.galaxy, exp.ship, currentSystem(exp).id, chosen.system.id));
+      jumpBtn.disabled = !course.reachable;
+      if (course.reachable && course.hops.length > 1) {
+        const firstHop = exp.galaxy.systems.find((s) => s.id === course.hops[0]);
+        setText(jumpBtn, `Jump toward ${chosen.system.name} — hop 1/${course.hops.length} to ${firstHop.name}`);
+      } else {
+        setText(jumpBtn, `Jump to ${chosen.system.name} (${chosen.fuelCost} fuel, 1 day)`);
+      }
+    } else {
+      setText(courseLine, 'Select a system to plot a course.');
+      jumpBtn.disabled = true;
+      setText(jumpBtn, 'Jump (1 day)');
+    }
   }
 
   function showBanner(kind, title, text, now) {

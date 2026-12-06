@@ -9,6 +9,7 @@ import { createShip, jumpFuelCost, canJump, damageHull, formatDamage, addCargo, 
 import { createLog, addLogEntry, logDiscovery, logWarning, logTrade, discoveryCount } from './log.js';
 import { traitSummary } from './scan.js';
 import { rollArrivalEvent } from './events.js';
+import { frontierMultiplier, chartBounty, courseSummary } from './course.js';
 
 export function createExpedition(seed = DEFAULT_SEED) {
   const galaxy = generateGalaxy(seed);
@@ -31,6 +32,7 @@ export function createExpedition(seed = DEFAULT_SEED) {
     over: false,
     outcome: null, // 'won' | 'destroyed' | 'stranded' | 'recalled'
     mining: null, // {planetId, progress} while holding position over a deposit
+    chartHintSystemId: null, // system a ruin star-map pointed at, if any
     scanCooldown: 0,
     nebulaDrain: 0, // hull points lost to nebula corrosion since the last log line
   };
@@ -112,6 +114,16 @@ export function revealPlanet(exp, planet) {
   const summary = traitSummary(planet, exp.ship.stats.deepScan);
   logDiscovery(exp.log, exp.day, planet.name, `scan: ${summary}`);
   exp.ship.discoveries += 1;
+  // The survey office buys fresh charts, and frontier charts pay: the
+  // first scan that charts a system far from Solace earns a bounty
+  // scaled by the frontier multiplier, so even a barren deep-frontier
+  // system was worth the fuel to reach.
+  const firstChartHere = currentSystem(exp).planets.filter((p) => p.scanned).length === 1;
+  const bounty = firstChartHere ? chartBounty(exp.galaxy, currentSystem(exp)) : 0;
+  if (bounty > 0) {
+    exp.ship.credits += bounty;
+    logTrade(exp.log, exp.day, `Chart bounty +${bounty} cr — ${currentSystem(exp).name} charted (frontier ×${frontierMultiplier(exp.galaxy, currentSystem(exp)).toFixed(1)}).`);
+  }
   if (planet.traits.anomaly === 'fragment') {
     setBanner(exp, 'fragment', 'Chart fragment signature', `${planet.name} holds a Meridian Chart fragment. Get close and investigate.`);
   }
@@ -173,13 +185,27 @@ export function investigatePlanet(exp, planet) {
     findings.push(`the anomaly flared — hull −${taken}`);
     logWarning(exp.log, exp.day, `Anomaly flare at ${planet.name}: hull −${taken}.`);
   }
+  // Finds pay the frontier multiplier of the system they were made in:
+  // the same ruin is worth more than twice as much at the map's edge,
+  // which is what makes the long course out there a priced decision.
+  const premium = frontierMultiplier(exp.galaxy, currentSystem(exp));
   if (t.ruins) {
-    const value = rngInt(exp.rng, ECONOMY.artifactValue[0], ECONOMY.artifactValue[1]);
+    const value = Math.round(rngInt(exp.rng, ECONOMY.artifactValue[0], ECONOMY.artifactValue[1]) * premium);
     exp.ship.credits += value;
     findings.push(`ruin artifact sold to the survey office (+${value} credits)`);
+    // A ruin keeps a star-map: it points at the nearest system still
+    // hiding a fragment, so this discovery changes the next move.
+    const here = currentSystem(exp);
+    const fragmentHosts = exp.galaxy.systems
+      .filter((s) => s.planets.some((p) => p.traits.anomaly === 'fragment' && !p.looted))
+      .sort((a, b) => systemDistance(here, a) - systemDistance(here, b));
+    if (fragmentHosts.length) {
+      exp.chartHintSystemId = fragmentHosts[0].id;
+      findings.push(`ruin star-map points toward ${fragmentHosts[0].name}`);
+    }
   }
   if (t.derelict) {
-    const value = rngInt(exp.rng, ECONOMY.salvageValue[0], ECONOMY.salvageValue[1]);
+    const value = Math.round(rngInt(exp.rng, ECONOMY.salvageValue[0], ECONOMY.salvageValue[1]) * premium);
     exp.ship.credits += value;
     findings.push(`derelict salvage (+${value} credits)`);
   }
@@ -225,11 +251,13 @@ export function isStranded(exp) {
 
 export function computeScore(exp) {
   const daysLeft = Math.max(0, EXPEDITION_DAYS - exp.day);
-  return (
+  // Credits can carry a fractional frontier price; the score the
+  // player reads is always a whole number.
+  return Math.round(
     exp.ship.fragments * SCORE.perFragment +
     discoveryCount(exp.log) * SCORE.perDiscovery +
     exp.ship.credits +
-    (exp.outcome === 'won' ? daysLeft * SCORE.perDayLeft : 0)
+    (exp.outcome === 'won' ? daysLeft * SCORE.perDayLeft : 0),
   );
 }
 
@@ -267,7 +295,7 @@ export function nextObjective(exp) {
   const home = systemById(exp.galaxy, exp.galaxy.homeId);
   if (exp.ship.fragments >= CHART_FRAGMENTS_TO_WIN) {
     if (system.id === home.id) return 'All fragments aboard — dock at Solace Station.';
-    return `All fragments aboard — return to Solace Station (${Math.round(systemDistance(system, home))}u) and dock.`;
+    return `All fragments aboard — plot home: ${courseSummary(exp.galaxy, exp.ship, system.id, home.id)}`;
   }
   const fragmentHere = system.planets.find((p) => p.scanned && !p.looted && p.traits.anomaly === 'fragment');
   if (fragmentHere) return `Investigate ${fragmentHere.name} — a Meridian Chart fragment is there.`;
@@ -279,6 +307,12 @@ export function nextObjective(exp) {
   if (findHere) return `Investigate ${findHere.name} — ${findHere.traits.ruins ? 'ruins' : 'a derelict hulk'} await.`;
   const oreHere = system.planets.find((p) => p.scanned && p.traits.deposits > 0 && !p.minedOut);
   if (oreHere && exp.ship.cargo < exp.ship.stats.cargoCapacity) return `Mine ${oreHere.name}, then sell at a station.`;
+  // A ruin star-map outranks wandering: follow it while it still points
+  // at a fragment nobody has recovered.
+  const hint = exp.chartHintSystemId ? systemById(exp.galaxy, exp.chartHintSystemId) : null;
+  if (hint && hint.id !== system.id && hint.planets.some((p) => p.traits.anomaly === 'fragment' && !p.looted)) {
+    return `Follow the ruin star-map: ${courseSummary(exp.galaxy, exp.ship, system.id, hint.id)}`;
+  }
   const outward = exp.galaxy.systems
     .filter((s) => s.id !== system.id && s.planets.some((p) => !p.scanned))
     .sort((a, b) => systemDistance(system, a) - systemDistance(system, b))[0];

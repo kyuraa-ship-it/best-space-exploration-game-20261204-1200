@@ -9,6 +9,7 @@ import { jumpToSystem, revealPlanet, investigatePlanet, mineTick, dock, logTrade
 import { systemDistance } from './galaxy.js';
 import { planetPosition } from './scan.js';
 import { sellOre } from './economy.js';
+import { frontierMultiplier, plotCourse } from './course.js';
 
 function richestSystem(exp) {
   let best = null;
@@ -58,22 +59,25 @@ function poseShipToward(exp, planet, fraction) {
   const dx = pos.x - exp.ship.x;
   const dy = pos.y - exp.ship.y;
   exp.ship.angle = Math.atan2(dy, dx);
-  exp.ship.vx = Math.cos(exp.ship.angle) * 70;
-  exp.ship.vy = Math.sin(exp.ship.angle) * 70;
+  exp.ship.vx = Math.cos(exp.ship.angle) * 115;
+  exp.ship.vy = Math.sin(exp.ship.angle) * 115;
   exp.ship.thrusting = true;
   exp.selectedPlanetId = planet.id;
 }
 
-// demo=1 — the cover: a survey already paying off. The ship has scanned
-// the system, recovered a chart fragment, loaded ore, and is burning
-// toward the next world with a fresh scan pulse in flight.
+// demo=1 — the cover: a survey already paying off in the deep
+// frontier. The ship has scanned the system (chart bounties in the
+// log), recovered a chart fragment, loaded ore, and is burning along
+// its plotted course toward the next world with a scan pulse in flight.
 export function setupCoverDemo(exp, extras) {
-  // Prefer a fragment-host system so the cover shows a fragment recovered.
+  // The farthest fragment host: frontier bounties, richer worlds, and
+  // a fragment recovered — the voyage at its most complete.
   const fragmentHosts = exp.galaxy.systems.filter((s) => s.planets.some((p) => p.traits.anomaly === 'fragment'));
   const target = fragmentHosts.length
-    ? fragmentHosts.sort((a, b) => b.planets.length - a.planets.length)[0]
+    ? fragmentHosts.sort((a, b) => b.distanceFromHome - a.distanceFromHome)[0]
     : richestSystem(exp);
-  travelToward(exp, target.id);
+  exp.ship.fuel = 100;
+  travelToward(exp, target.id, 10);
   const system = currentSystem(exp);
   for (const planet of system.planets) revealPlanet(exp, planet);
   const fragmentPlanet = system.planets.find((p) => p.traits.anomaly === 'fragment')
@@ -83,40 +87,79 @@ export function setupCoverDemo(exp, extras) {
   if (mineTarget && mineTarget.traits.deposits > 0) {
     for (let i = 0; i < 4; i += 1) mineTick(exp, mineTarget, 2);
   }
-  const hero = system.planets.find((p) => p.type === 'ringed') ?? fragmentPlanet ?? system.planets[0];
-  poseShipToward(exp, hero, 0.52);
-  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 40, maxRadius: 420, revealed: system.planets.map((p) => p.id), done: false };
+  exp.ship.fuel = 58;
+  const hero = system.planets.find((p) => p.type === 'ringed' && p.id !== fragmentPlanet?.id)
+    ?? system.planets.find((p) => p.traits.deposits > 0)
+    ?? fragmentPlanet ?? system.planets[0];
+  poseShipToward(exp, hero, 0.44);
+  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 130, maxRadius: 420, revealed: system.planets.map((p) => p.id), done: false };
   return extras;
 }
 
-// demo=2 — the galaxy map with a jump plotted.
+// demo=2 — the galaxy map with a multi-hop course plotted to a deep
+// frontier fragment host: rings, hops, fuel and days all on the chart.
 export function setupGalaxyDemo(exp, extras) {
   const target = richestSystem(exp);
   travelToward(exp, target.id, 2);
   exp.view = 'galaxy';
   const here = currentSystem(exp);
-  const options = exp.galaxy.systems
-    .filter((s) => s.id !== here.id)
-    .sort((a, b) => systemDistance(here, a) - systemDistance(here, b));
-  extras.selectedSystemId = options[0]?.id ?? null;
+  // Plot the longest course whose destination stays on the open chart
+  // (not under the planner panel), so the whole voyage — hops, rings
+  // and endpoint — reads in one frame.
+  const onChart = (s) => {
+    const sx = s.x * (1280 / 1700) + 40;
+    const sy = s.y * (720 / 1080) + 30;
+    return sx > 300 && sx < 920 && sy > 110 && sy < 650;
+  };
+  let best = null;
+  for (const s of exp.galaxy.systems) {
+    if (s.id === here.id || !onChart(s)) continue;
+    const course = plotCourse(exp.galaxy, exp.ship, here.id, s.id);
+    if (!course.reachable) continue;
+    const fragmentBonus = s.planets.some((p) => p.traits.anomaly === 'fragment') ? 2 : 0;
+    const score = course.hops.length + fragmentBonus;
+    if (!best || score > best.score) best = { id: s.id, score };
+  }
+  extras.selectedSystemId = best?.id ?? null;
   return extras;
 }
 
-// demo=3 — docked, trading ore and eyeing upgrades.
+// demo=3 — docked at a frontier station, selling ore at the frontier
+// price and eyeing upgrades, the ship tied to the docking ring.
 export function setupStationDemo(exp, extras) {
   const target = richestSystem(exp);
-  travelToward(exp, target.id);
+  exp.ship.fuel = 100;
+  travelToward(exp, target.id, 10);
   const system = currentSystem(exp);
   for (const planet of system.planets) revealPlanet(exp, planet);
   exp.ship.cargo = 26;
   exp.ship.credits += 340;
-  exp.ship.hull = 72;
-  exp.ship.fuel = 41;
-  const station = exp.galaxy.systems.find((s) => s.station && s.id !== exp.systemId) ?? system;
-  travelToward(exp, station.id);
+  // The farthest station: the sale in the log shows the frontier price.
+  const station = exp.galaxy.systems
+    .filter((s) => s.station)
+    .sort((a, b) => b.distanceFromHome - a.distanceFromHome)[0] ?? system;
+  exp.ship.fuel = 100;
+  travelToward(exp, station.id, 10);
+  // Chart the station's own worlds first, so the log and the objective
+  // tell the same story as the trade panel.
+  for (const planet of currentSystem(exp).planets) revealPlanet(exp, planet);
   dock(exp);
-  const sale = sellOre(exp.ship);
-  if (sale.ok) logTradeResult(exp, `Sold ${sale.sold} ore for ${sale.earned} credits.`);
+  const premium = frontierMultiplier(exp.galaxy, currentSystem(exp));
+  const sale = sellOre(exp.ship, premium);
+  if (sale.ok) logTradeResult(exp, `Sold ${sale.sold} ore for ${sale.earned} credits${premium > 1.05 ? ` (frontier ×${premium.toFixed(1)})` : ''}.`);
+  // Pose docked: ship below the station ring on its umbilical, nose to
+  // the hub, with the richest local world selected for its readout.
+  exp.ship.x = 120;
+  exp.ship.y = -8;
+  exp.ship.vx = 0;
+  exp.ship.vy = 0;
+  exp.ship.angle = -Math.PI / 2;
+  exp.ship.thrusting = false;
+  const hero = [...currentSystem(exp).planets].sort((a, b) => b.traits.deposits - a.traits.deposits)[0];
+  if (hero) exp.selectedPlanetId = hero.id;
+  exp.ship.hull = 72;
+  exp.ship.fuel = 34;
+  exp.banner = null; // demos pose quiet moments; the fragment banner has had its seconds
   return extras;
 }
 
@@ -130,8 +173,8 @@ export function setupScanDemo(exp, extras) {
   for (const planet of system.planets) {
     if (planet.id !== hero.id) revealPlanet(exp, planet);
   }
-  poseShipToward(exp, hero, 0.58);
-  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 60, maxRadius: 420, revealed: [hero.id], done: false };
+  poseShipToward(exp, hero, 0.44);
+  extras.pulse = { x: exp.ship.x, y: exp.ship.y, radius: 165, maxRadius: 420, revealed: [hero.id], done: false };
   extras.flashPlanetId = hero.id;
   return extras;
 }
